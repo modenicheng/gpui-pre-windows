@@ -28,6 +28,16 @@ pub(crate) struct DirectManipulationHandler {
     pending_events: Rc<RefCell<Vec<PlatformInput>>>,
 }
 
+fn touchpad_configuration() -> DIRECTMANIPULATION_CONFIGURATION {
+    // Rails discard cross-axis motion before GPUI sees it, so a canvas pan
+    // cannot turn mid-gesture. Leave axis restrictions to scroll containers.
+    DIRECTMANIPULATION_CONFIGURATION_INTERACTION
+        | DIRECTMANIPULATION_CONFIGURATION_TRANSLATION_X
+        | DIRECTMANIPULATION_CONFIGURATION_TRANSLATION_Y
+        | DIRECTMANIPULATION_CONFIGURATION_TRANSLATION_INERTIA
+        | DIRECTMANIPULATION_CONFIGURATION_SCALING
+}
+
 impl DirectManipulationHandler {
     pub fn new(window: HWND, scale_factor: f32) -> Result<Self> {
         unsafe {
@@ -38,14 +48,7 @@ impl DirectManipulationHandler {
 
             let viewport: IDirectManipulationViewport = manager.CreateViewport(None, window)?;
 
-            let configuration = DIRECTMANIPULATION_CONFIGURATION_INTERACTION
-                | DIRECTMANIPULATION_CONFIGURATION_TRANSLATION_X
-                | DIRECTMANIPULATION_CONFIGURATION_TRANSLATION_Y
-                | DIRECTMANIPULATION_CONFIGURATION_TRANSLATION_INERTIA
-                | DIRECTMANIPULATION_CONFIGURATION_RAILS_X
-                | DIRECTMANIPULATION_CONFIGURATION_RAILS_Y
-                | DIRECTMANIPULATION_CONFIGURATION_SCALING;
-            viewport.ActivateConfiguration(configuration)?;
+            viewport.ActivateConfiguration(touchpad_configuration())?;
 
             viewport.SetViewportOptions(
                 DIRECTMANIPULATION_VIEWPORT_OPTIONS_MANUALUPDATE
@@ -356,4 +359,22 @@ impl IDirectManipulationViewportEventHandler_Impl for DirectManipulationEventHan
 fn float_equals(f1: f32, f2: f32) -> bool {
     const EPSILON_SCALE: f32 = 0.00001;
     (f1 - f2).abs() < EPSILON_SCALE * f1.abs().max(f2.abs()).max(EPSILON_SCALE)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::touchpad_configuration;
+    use windows::Win32::Graphics::DirectManipulation::*;
+
+    #[test]
+    fn touchpad_pans_can_turn_without_lifting() {
+        let config = touchpad_configuration();
+        assert!(config.contains(
+            DIRECTMANIPULATION_CONFIGURATION_TRANSLATION_X
+                | DIRECTMANIPULATION_CONFIGURATION_TRANSLATION_Y
+        ));
+        let rails =
+            DIRECTMANIPULATION_CONFIGURATION_RAILS_X | DIRECTMANIPULATION_CONFIGURATION_RAILS_Y;
+        assert_eq!(config & rails, DIRECTMANIPULATION_CONFIGURATION_NONE);
+    }
 }
